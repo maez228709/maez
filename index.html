@@ -3673,7 +3673,7 @@ function ariaEntryMsg(txt, delay){
       el.textContent = txt;
       el.style.opacity='1';
       // Voz de entrada — ElevenLabs vía Edge Function, fallback a navegador (v2.29.0)
-      if(!window.navisMuted){
+      if(!window.navisMuted && window.ARIA_VOZ){
         if(typeof ariaSpeak==='function' && typeof ARIA_TTS_ENDPOINT!=='undefined'){
           ariaSpeak(txt);
         } else if('speechSynthesis' in window){
@@ -19559,7 +19559,11 @@ var ARIA_VOICE_ID = 'EXAVITQu4vr4xnSDxMaL';
 var ARIA_TTS_ENDPOINT = 'https://ukcfzijdegclgavjtrug.supabase.co/functions/v1/aria-tts';
 var _ariaAudio = null;   // <audio> activo, para poder cortarlo
 
+// v2.93.1 (29-Dic) — ARIA EN SILENCIO mientras no esté conectada a Claude (pedido del fundador):
+// muestra el texto pero no habla. Para volver a darle voz, poner ARIA_VOZ=true.
+var ARIA_VOZ=false;
 function ariaSpeak(txt){
+  if(!ARIA_VOZ){ try{ ariaShowText(txt); }catch(e){} if(_ariaAudio){ try{ _ariaAudio.pause(); _ariaAudio.src=''; }catch(e){} _ariaAudio=null; } if('speechSynthesis' in window) try{ speechSynthesis.cancel(); }catch(e){} return; }
   ariaState.speaking = true;
   if(window.ariaSetState) window.ariaSetState('speaking');
   ariaShowText(txt);
