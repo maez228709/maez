@@ -13380,30 +13380,21 @@ async function openEditProject(projectId){
   ['btn-delete-list','btn-delete-user','btn-del-div','btn-del-proj'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.remove();
   });
-  var delBtn=document.createElement('button');
-  delBtn.id='btn-del-proj'; delBtn.className='btn-sm';
-  delBtn.style.cssText='color:#DC2626;border-color:#FCA5A5;margin-right:auto;';
-  delBtn.textContent='Eliminar proyecto';
-  delBtn.onclick=function(){
-    if(!confirm('¿Eliminar este proyecto y todos sus registros? Esta acción no se puede deshacer.')) return;
-    delBtn.disabled=true; delBtn.textContent='Eliminando...';
-    sb.from('project').delete().eq('id',projectId).then(function(res){
-      if(res.error){
-        toast('Error al eliminar: '+res.error.message);
-        delBtn.disabled=false; delBtn.textContent='Eliminar proyecto';
-        return;
-      }
-      activeProject=null; updateActiveProjectBadge();
-      closeModal(); toast('Proyecto eliminado'); renderProjectsPage();
-    });
-  };
-  foot.insertBefore(delBtn,foot.firstChild);
 
   document.getElementById('btn-save-co').textContent='Guardar cambios';
   document.getElementById('btn-save-co').onclick=function(){saveEditProject(p.id);};
     // Clean stale modal buttons
   var _mfoot=document.querySelector('#modal-co .modal-foot');
   if(_mfoot)['btn-delete-list','btn-delete-user','btn-del-div','btn-del-proj','btn-del-ot'].forEach(function(id){var el=document.getElementById(id);if(el)el.remove();});
+  // (30-Dic) Eliminar: solo admin, con confirmación por nombre (proyEliminar)
+  if(_mfoot&&proyPuedeEliminar()){
+    var delBtn=document.createElement('button');
+    delBtn.id='btn-del-proj'; delBtn.className='btn-sm';
+    delBtn.style.cssText='color:#B42318;border-color:#F2C4BF;margin-right:auto;';
+    delBtn.textContent='Eliminar proyecto';
+    delBtn.onclick=function(){ closeModal(); proyEliminar(p); };
+    _mfoot.insertBefore(delBtn,_mfoot.firstChild);
+  }
   overlay.classList.add('on');
   }catch(e){
     console.error('[ENGRAVIS] Error en openEditProject:', e);
@@ -15167,7 +15158,7 @@ function lpVer(v){ window._lpV=v; ['hub','ins','det'].forEach(function(k){ var e
 async function lpCrono(){ var p=window._varP; await odLista(p,document.createElement('div')); if(window._odL&&window._odL.p.id===p.id) odCrono(); else toast('No se pudieron leer las órdenes'); }
 function lpHoyIr(){ window._lpHoy=1; lpTab('ordenes'); }
 function lpInspecciones(){ var e=document.getElementById('lp-ins-n'), V=window._visV; if(!e||!V) return; var n=['B-VIS-01','B-VIS-02'].filter(function(t){ var b=V.filas.filter(function(x){ return x.block_type===t; })[0]; return b?!(b.data&&b.data.cerrada):!(t==='B-VIS-02'&&V.antes>0); }).length, s=(window._visSol||[]).filter(function(x){ return !x.ok; }).length; e.textContent=n?n+(n===1?' pendiente':' pendientes'):s?s+(s===1?' pedido al armador':' pedidos al armador'):'Listas'; e.className=n||s?'p':''; }
-function lpMenuProyecto(){ var p=window._varP, q=window._lpN; lpMenu([['Avance y fotos'+(q?' · faltan '+q+(q===1?' dato':' datos'):''),function(){ lpVer('det'); }],['Preparar con ARIA',function(){ openDiqAsistente(p); }],['Reportes',function(){ openOTReports(p); }],['Datos por sistema',function(){ lpTab('bloques'); }],['Buque y proyecto',function(){ lpTab('resumen'); }],['Editar proyecto',function(){ openEditProject(p.id); }],['Compartir',function(){ openShareProjectModal(p.id); }],['Cerrar proyecto',async function(){ lpTab('ordenes'); if(await lpEspera(p)) odCierre(); }]]); }
+function lpMenuProyecto(){ var p=window._varP, q=window._lpN; lpMenu([['Avance y fotos'+(q?' · faltan '+q+(q===1?' dato':' datos'):''),function(){ lpVer('det'); }],['Preparar con ARIA',function(){ openDiqAsistente(p); }],['Reportes',function(){ openOTReports(p); }],['Datos por sistema',function(){ lpTab('bloques'); }],['Buque y proyecto',function(){ lpTab('resumen'); }],['Editar proyecto',function(){ openEditProject(p.id); }],['Compartir',function(){ openShareProjectModal(p.id); }],['Cerrar proyecto',async function(){ lpTab('ordenes'); if(await lpEspera(p)) odCierre(); }],proyPuedeEliminar()&&['Eliminar proyecto',function(){ proyEliminar(p); }]]); }
 async function lpEspera(p){ for(var i=0;i<150;i++){ var L=window._odL; if(L&&L.p.id===p.id&&L.c&&document.body.contains(L.c)&&L.c.firstChild) return true; await new Promise(function(r){ setTimeout(r,60); }); } return false; }
 function lpAtras(){ if(document.getElementById('gv')) return gvFuera(); if(document.getElementById('ptab-varada')) lpTab('varada'); else lpProyectos(); }
 
@@ -16097,6 +16088,88 @@ async function renderProjectsPage(){
   }
 }
 
+// >>> ELIMINAR PROYECTO (solo admin) — 30-Dic-2026
+// Un solo camino para borrar un proyecto, desde la lista, desde "Editar proyecto" y
+// desde el menú ⋯ del proyecto. Solo lo ve el admin (o superadmin), pero quien decide
+// es el servidor: la función admin_delete_project de Supabase vuelve a comprobar que
+// sea admin de la empresa del proyecto y que el nombre escrito coincida, borra en una
+// sola transacción y deja el registro en deletion_log (quién, cuándo, qué y cuánto).
+// Migración: supabase/migrations/20261230170000_eliminar_proyecto_admin.sql
+function proyPuedeEliminar(){ return typeof profile!=='undefined' && !!profile && isAdminRole(profile); }
+function _peNorm(t){ return String(t==null?'':t).trim().replace(/\s+/g,' ').toLowerCase(); }
+function _peTexto(p){ return _peNorm(p&&p.name) || _peNorm(p&&p.code); }
+function _peEsc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+var PE_CSS='#pe-m{position:fixed;inset:0;z-index:320;background:rgba(20,32,45,.38);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif}'+
+  '#pe-m .pe-d{width:100%;max-width:440px;background:#fff;color:#1a2430;border-radius:14px;box-shadow:0 12px 40px rgba(20,32,45,.18);padding:22px 22px 18px;box-sizing:border-box}'+
+  '#pe-m h3{margin:0 0 4px;font-size:17px;font-weight:600}#pe-m .pe-n{margin:0 0 14px;font-size:15px;color:#526070;word-break:break-word}'+
+  '#pe-m ul{margin:0 0 14px;padding:10px 12px 10px 28px;background:#F7F9FB;border:1px solid #E6EAEE;border-radius:10px;font-size:13px;line-height:1.6;color:#334150}'+
+  '#pe-m .pe-a{margin:0 0 12px;font-size:12.5px;color:#7A4A12;background:#FFF8EC;border:1px solid #F5DEB3;border-radius:8px;padding:8px 10px}'+
+  '#pe-m label{display:block;font-size:13px;color:#526070;margin-bottom:6px}#pe-m label b{color:#1a2430;font-weight:600}'+
+  '#pe-m input{width:100%;box-sizing:border-box;min-height:44px;padding:8px 12px;border:1px solid #C3CCD5;border-radius:8px;font:inherit;font-size:15px;color:#1a2430;background:#fff;outline:none}#pe-m input:focus{border-color:#1D5FA5;box-shadow:0 0 0 3px rgba(29,95,165,.12)}'+
+  '#pe-m .pe-e{min-height:18px;margin:8px 0 0;font-size:12.5px;color:#B42318}'+
+  '#pe-m .pe-b{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}#pe-m .pe-b button{min-height:42px;padding:0 16px;border-radius:8px;font:inherit;font-size:14px;cursor:pointer}'+
+  '#pe-m .pe-c{background:#fff;border:1px solid #C3CCD5;color:#334150}#pe-m .pe-x{background:#B42318;border:1px solid #B42318;color:#fff}#pe-m .pe-x:disabled{background:#F2D4D1;border-color:#F2D4D1;color:#fff;cursor:not-allowed}';
+function _peLista(d){
+  if(!d) return '<li>No se pudo leer lo que contiene el proyecto.</li>';
+  var n=function(k){ return +d[k]||0; }, L=[];
+  var f=function(k,uno,varios,extra){ var v=n(k); if(v) L.push('<li>'+v+' '+(v===1?uno:varios)+(extra||'')+'</li>'); };
+  f('ordenes','orden de trabajo','órdenes de trabajo',n('lineas')?' y sus '+n('lineas')+' líneas':'');
+  f('bloques','bloque de datos','bloques de datos');
+  f('fotos','foto','fotos',' (los archivos quedan guardados)');
+  f('accesos','acceso compartido','accesos compartidos');
+  f('campos','campo adicional','campos adicionales');
+  f('registros','registro','registros');
+  f('empresas','empresa invitada','empresas invitadas');
+  if(n('subproyectos')) L.push('<li>'+n('subproyectos')+(n('subproyectos')===1?' subproyecto no se borra: queda como proyecto suelto':' subproyectos no se borran: quedan como proyectos sueltos')+'</li>');
+  return L.length?L.join(''):'<li>El proyecto está vacío.</li>';
+}
+async function proyEliminar(p, alTerminar){
+  if(!p||!p.id) return;
+  if(!proyPuedeEliminar()){ toast('Solo el administrador puede eliminar proyectos'); return; }
+  if(!document.getElementById('pe-css')) document.head.insertAdjacentHTML('beforeend','<style id="pe-css">'+PE_CSS+'</style>');
+  var viejo=document.getElementById('pe-m'); if(viejo) viejo.remove();
+  var nombre=p.name||p.code||'Proyecto sin nombre';
+  var o=document.createElement('div'); o.id='pe-m';
+  o.innerHTML='<div class="pe-d" role="dialog" aria-modal="true" aria-labelledby="pe-t">'+
+    '<h3 id="pe-t">Eliminar proyecto</h3><p class="pe-n">'+_peEsc(nombre)+'</p>'+
+    '<ul id="pe-l"><li>Revisando lo que contiene…</li></ul>'+
+    '<p class="pe-a">No se puede deshacer. Queda registrado con tu nombre y la hora.</p>'+
+    '<label for="pe-i">Para confirmar, escribe el nombre: <b>'+_peEsc(nombre)+'</b></label>'+
+    '<input id="pe-i" type="text" autocomplete="off" spellcheck="false">'+
+    '<p class="pe-e" id="pe-e" role="alert"></p>'+
+    '<div class="pe-b"><button type="button" class="pe-c" id="pe-no">Cancelar</button><button type="button" class="pe-x" id="pe-si" disabled>Eliminar</button></div></div>';
+  document.body.appendChild(o);
+  var inp=o.querySelector('#pe-i'), si=o.querySelector('#pe-si'), err=o.querySelector('#pe-e'), lista=o.querySelector('#pe-l');
+  var listo=false, borrando=false, esperado=_peTexto(p), errFijo='';
+  var cerrar=function(){ if(borrando) return; document.removeEventListener('keydown',tecla); o.remove(); };
+  var tecla=function(e){ if(e.key==='Escape') cerrar(); };
+  var revisar=function(){ si.disabled=!listo||borrando||!esperado||_peNorm(inp.value)!==esperado; };
+  document.addEventListener('keydown',tecla);
+  o.addEventListener('click',function(e){ if(e.target===o) cerrar(); });
+  o.querySelector('#pe-no').onclick=cerrar;
+  inp.addEventListener('input',function(){ err.textContent=errFijo; revisar(); });
+  inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!si.disabled) si.click(); });
+  si.onclick=async function(){
+    if(si.disabled) return;
+    borrando=true; revisar(); si.textContent='Eliminando…';
+    var r; try{ r=await sb.rpc('admin_delete_project',{p_project_id:p.id,p_confirm_name:inp.value}); }catch(e){ r={error:e}; }
+    borrando=false;
+    if(r.error){ si.textContent='Eliminar'; revisar(); err.textContent='No se eliminó: '+((r.error&&r.error.message)||'error desconocido'); return; }
+    cerrar();
+    if(typeof activeProject!=='undefined'&&activeProject&&activeProject.id===p.id){ activeProject=null; try{ updateActiveProjectBadge(); }catch(e){} }
+    toast('Proyecto eliminado');
+    if(typeof alTerminar==='function') alTerminar(); else renderProjectsPage();
+  };
+  setTimeout(function(){ try{ inp.focus(); }catch(e){} },30);
+  var pr; try{ pr=await sb.rpc('project_delete_preview',{p_project_id:p.id}); }catch(e){ pr={error:e}; }
+  if(!document.body.contains(o)) return;
+  if(pr.error){ lista.innerHTML='<li>No se pudo revisar el proyecto.</li>'; err.textContent=errFijo=(pr.error&&pr.error.message)||'Error al revisar el proyecto'; return; }
+  var d=pr.data||{};
+  if(d.name!==undefined||d.code!==undefined) esperado=_peTexto(d);
+  lista.innerHTML=_peLista(d); listo=true; revisar();
+}
+// <<< ELIMINAR PROYECTO
+
 function _buildProjectCard(p,isShared){
   var sc={active:'#16A34A',paused:'#D97706',closed:'#6B7280',draft:'#9CA3AF'}[p.status]||'#9CA3AF';
   var sl={active:'Activo',paused:'En pausa',closed:'Cerrado',draft:'Borrador'}[p.status]||p.status||'—';
@@ -16116,7 +16189,7 @@ function _buildProjectCard(p,isShared){
     (!isShared && !(profile&&(profile.global_role==='client'||profile.global_role==='viewer'||profile.global_role==='auditor'))?
       '<div style="display:flex;gap:6px;margin-left:8px;">'+
         '<button class="proj-edit-btn" style="background:rgba(29,95,165,0.1);border:0.5px solid rgba(29,95,165,0.3);color:#1D5FA5;padding:3px 10px;border-radius:4px;font-size:10px;cursor:pointer;font-family:Inter,sans-serif;">Editar</button>'+
-        '<button class="proj-del-btn" style="background:rgba(220,38,38,0.08);border:0.5px solid rgba(220,38,38,0.3);color:#DC2626;padding:3px 10px;border-radius:4px;font-size:10px;cursor:pointer;font-family:Inter,sans-serif;">Eliminar</button>'+
+        (proyPuedeEliminar()?'<button class="proj-del-btn" style="background:rgba(220,38,38,0.08);border:0.5px solid rgba(220,38,38,0.3);color:#DC2626;padding:3px 10px;border-radius:4px;font-size:10px;cursor:pointer;font-family:Inter,sans-serif;">Eliminar</button>':'')+
       '</div>':'');
 
   (function(proj,shared){
@@ -16128,14 +16201,7 @@ function _buildProjectCard(p,isShared){
       var eb=card.querySelector('.proj-edit-btn');
       var db=card.querySelector('.proj-del-btn');
       if(eb) eb.onclick=function(e){e.stopPropagation();openEditProject(proj.id);};
-      if(db) db.onclick=function(e){
-        e.stopPropagation();
-        if(!confirm('¿Eliminar "'+proj.name+'"?')) return;
-        sb.from('project').delete().eq('id',proj.id).then(function(r){
-          if(r.error){toast('Error: '+r.error.message);return;}
-          toast('Proyecto eliminado'); renderProjectsPage();
-        });
-      };
+      if(db) db.onclick=function(e){ e.stopPropagation(); proyEliminar(proj); };
     }
   })(p,isShared);
   return card;

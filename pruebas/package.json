@@ -1,0 +1,8 @@
+{
+  "name": "engravis-pruebas",
+  "private": true,
+  "type": "module",
+  "description": "Pruebas automáticas de ENGRAVIS (no se publican con la app).",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "@electric-sql/pglite": "^0.6.4", "jsdom": "^31.3.0" }
+}
