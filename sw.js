@@ -1,4 +1,4 @@
-const CACHE = 'engravis-shell-v22';
+const CACHE = 'engravis-shell-v23';
 const APP_SHELL = ['./', './presentacion.html', './index.html', './auth.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
