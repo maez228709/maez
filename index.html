@@ -7757,6 +7757,29 @@ function _otShrink(file){
     img.src=url;
   });
 }
+// ════ ORDEN DE ARCHIVOS POR BARCO (28-Dic, aprobado por el fundador) ════
+// Igual que sus carpetas de Drive: un barco con su código de dique y año, documentos aparte y fotos por división.
+// models/barcos/<empresa>/<CÓDIGO>-<BARCO>-<AÑO>/fotos/<DIVISIÓN>/...  ·  .../documentos/...
+// Las fotos viejas (models/ot/...) se quedan donde están; sus enlaces siguen guardados en la orden.
+var _rutaBarcoC={};
+function _rutaSlug(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_]+/g,'-').replace(/^-+|-+$/g,'').toUpperCase().slice(0,60); }
+async function rutaBarco(projectId){
+  if(!projectId) return null; if(_rutaBarcoC[projectId]) return _rutaBarcoC[projectId];
+  try{
+    var r=await sb.from('project').select('code,name,start_date,asset_id').eq('id',projectId).single(); if(r.error||!r.data) return null;
+    var p=r.data, nom=String(p.name||'').split(' · ')[0];
+    if(p.asset_id){ var a=await sb.from('asset').select('name').eq('id',p.asset_id).single(); if(!a.error&&a.data&&a.data.name) nom=a.data.name; }
+    var anio=String(p.start_date||new Date().toISOString()).slice(0,4);
+    var b='barcos/'+company.id+'/'+[_rutaSlug(p.code)||'SIN-CODIGO',_rutaSlug(nom)||'SIN-NOMBRE',anio].join('-');
+    _rutaBarcoC[projectId]=b; return b;
+  }catch(e){ return null; }
+}
+// Ruta de una foto de orden; si no se puede armar, usa la ruta de siempre.
+async function rutaFotoOT(o,i){
+  var viejo='ot/'+((o&&o.company_id)||company.id)+'/'+(o&&o.id)+'/'+Date.now()+'-'+i+'.jpg';
+  if(!o||!o.project_id) return viejo; var b=await rutaBarco(o.project_id); if(!b) return viejo;
+  return b+'/fotos/'+(_rutaSlug(o.division_code)||'GENERAL')+'/'+o.id+'-'+Date.now()+'-'+i+'.jpg';
+}
 async function _otPhotoAdd(input){
   var c=_otCur; if(!c||!input.files||!input.files.length) return;
   var files=Array.prototype.slice.call(input.files), ph=Array.isArray(c.o.photos)?c.o.photos.slice():[], ok=0;
@@ -7764,7 +7787,7 @@ async function _otPhotoAdd(input){
   for(var i=0;i<files.length;i++){
     try{
       var blob=await _otShrink(files[i]);
-      var path='ot/'+(c.o.company_id||company.id)+'/'+c.o.id+'/'+Date.now()+'-'+i+'.jpg';
+      var path=await rutaFotoOT(c.o,i);
       var up=await sb.storage.from('models').upload(path,blob,{contentType:'image/jpeg',cacheControl:'3600'});
       if(up.error) throw up.error;
       ph.push({url:sb.storage.from('models').getPublicUrl(path).data.publicUrl,path:path,at:new Date().toISOString(),by:profile?profile.full_name:null});
@@ -14129,7 +14152,7 @@ function odVivo(){
 }
 async function odFoto(inp){
   var S=window._od, L=[].slice.call(inp.files||[]), n=0; if(!L.length) return; toast('Subiendo '+(L.length===1?'la foto…':L.length+' fotos…'));
-  for(var i=0;i<L.length;i++){ try{ var bl=await _otShrink(L[i]), path='ot/'+company.id+'/'+S.o.id+'/'+Date.now()+'-'+i+'.jpg', up=await sb.storage.from('models').upload(path,bl,{contentType:'image/jpeg',cacheControl:'3600'}); if(up.error) throw up.error; S.fotos.push({url:sb.storage.from('models').getPublicUrl(path).data.publicUrl,path:path,stage:inp.dataset.ff,at:new Date().toISOString(),by:profile?profile.full_name:null}); n++; }catch(e){ toast('No se subió una foto: '+(e&&e.message||e)); } }
+  for(var i=0;i<L.length;i++){ try{ var bl=await _otShrink(L[i]), path=await rutaFotoOT(S.o,i), up=await sb.storage.from('models').upload(path,bl,{contentType:'image/jpeg',cacheControl:'3600'}); if(up.error) throw up.error; S.fotos.push({url:sb.storage.from('models').getPublicUrl(path).data.publicUrl,path:path,stage:inp.dataset.ff,at:new Date().toISOString(),by:profile?profile.full_name:null}); n++; }catch(e){ toast('No se subió una foto: '+(e&&e.message||e)); } }
   if(window._od!==S) return; if(n) S.sucio=true; odPinta();
 }
 async function odGuarda(quedate){
@@ -15536,7 +15559,7 @@ function projPhotoPick(projectId, after){
     var f=inp.files&&inp.files[0]; if(!f) return;
     try{
       toast('Subiendo foto…');
-      var blob=await _otShrink(f), path='ot/'+company.id+'/proyecto-'+projectId+'/foto-'+Date.now()+'.jpg';
+      var blob=await _otShrink(f), _rb=await rutaBarco(projectId), path=_rb?_rb+'/fotos/GENERAL/proyecto-'+Date.now()+'.jpg':'ot/'+company.id+'/proyecto-'+projectId+'/foto-'+Date.now()+'.jpg';
       var up=await sb.storage.from('models').upload(path,blob,{contentType:'image/jpeg',cacheControl:'3600'});
       if(up.error) throw up.error;
       var url=sb.storage.from('models').getPublicUrl(path).data.publicUrl;
